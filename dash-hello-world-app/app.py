@@ -148,19 +148,30 @@ dash_app.layout = dbc.Container([
     dbc.Row([dbc.Col(html.H1('Hello Souvik!!!'), width=12)]),
     dbc.Row([dbc.Col(html.H3('Store Sales App (fresh_market_lab_int.legacy_store_ops.store_alerts)'),
                      width=12)]),
-    dbc.Row([dbc.Col(dbc.Button('Enter new record?', id='enter-new-record-btn',
-                                color='primary', className='mb-3'), width=12)]),
+    dbc.Row([dbc.Col([
+        dbc.Button('Add New Store?', id='enter-new-record-btn',
+                    color='primary', className='mb-3 me-2'),
+        dbc.Button('Update', id='update-record-btn',
+                   color='primary', className='mb-3 me-2'),
+        dbc.Button('Delete', id='delete-record-btn',
+                   color='danger', className='mb-3'),
+    ], width=12)]),
     dbc.Row([dbc.Col(dbc.Alert(f'Could not load {ALERTS_TABLE}: {table_error}',
                                color='danger') if table_error else None, width=12)]),
     dbc.Row([dbc.Col(
         dag.AgGrid(
             id='store-alerts-table',
-            columnDefs=[{'headerName': c.replace('_', ' ').title(), 'field': c}
-                        for c in store_alerts_df.columns],
+            columnDefs=(
+                [{'headerName': 'Action', 'field': 'action',
+                  'checkboxSelection': True,
+                  'headerCheckboxSelection': True}] +
+                [{'headerName': c.replace('_', ' ').title(), 'field': c}
+                 for c in store_alerts_df.columns]),
             rowData=store_alerts_df.to_dict('records'),
             defaultColDef={'resizable': True, 'sortable': True, 'filter': True},
             columnSize='responsiveSizeToFit',
-            dashGridOptions={'pagination': True, 'paginationPageSize': 20},
+            dashGridOptions={'pagination': True, 'paginationPageSize': 20,
+                             'rowSelection': 'multiple'},
         ), width=12)]),
     new_record_modal,
     dcc.Graph(
