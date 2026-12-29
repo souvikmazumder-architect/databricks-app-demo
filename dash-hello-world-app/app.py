@@ -90,6 +90,16 @@ def insert_record(values):
                 [values[c] for c in columns])
 
 
+def delete_records(store_ids):
+    """Delete rows for the given store ids from the alerts table."""
+    placeholders = ', '.join(['?'] * len(store_ids))
+    with get_connection(WAREHOUSE_HTTP_PATH) as conn:
+        with conn.cursor() as cursor:
+            cursor.execute(
+                f'DELETE FROM {ALERTS_TABLE} WHERE store_id IN ({placeholders})',
+                list(store_ids))
+
+
 def store_id_exists(store_id):
     """Check whether a record with this store id already exists."""
     with get_connection(WAREHOUSE_HTTP_PATH) as conn:
@@ -108,19 +118,24 @@ except Exception as exc:  # keep the app running even if the query fails
     table_error = str(exc)
 
 # Sales chart: x = "<store id> - <store name>", y = net sales
-if not store_alerts_df.empty:
-    sales_chart_df = store_alerts_df.sort_values('store_id').copy()
-    sales_chart_df['store'] = (sales_chart_df['store_id'].astype(str)
-                               + ' - ' + sales_chart_df['store_name'].astype(str))
-    sales_chart = px.scatter(
-        sales_chart_df, x='store', y='net_sales',
+def build_sales_chart(df):
+    """Build the scatter chart from the current table contents."""
+    if df.empty:
+        return px.scatter(chart_data, x='x', y='y',
+                          labels={'x': 'Apps', 'y': 'Fun with data'},
+                          template='simple_white')
+    chart_df = df.sort_values('store_id').copy()
+    chart_df['store'] = (chart_df['store_id'].astype(str)
+                         + ' - ' + chart_df['store_name'].astype(str))
+    fig = px.scatter(
+        chart_df, x='store', y='net_sales',
         labels={'store': 'Store (id - name)', 'net_sales': 'Net Sales'},
         template='simple_white')
-    sales_chart.update_xaxes(tickangle=45)
-else:
-    sales_chart = px.scatter(chart_data, x='x', y='y',
-        labels={'x': 'Apps', 'y': 'Fun with data'},
-        template='simple_white')
+    fig.update_xaxes(tickangle=45)
+    return fig
+
+
+sales_chart = build_sales_chart(store_alerts_df)
 
 # --- new-record modal form ---
 record_form_fields = []
@@ -155,6 +170,7 @@ dash_app.layout = dbc.Container([
                    color='primary', className='mb-3 me-2'),
         dbc.Button('Delete', id='delete-record-btn',
                    color='danger', className='mb-3'),
+        html.Div(id='table-feedback'),
     ], width=12)]),
     dbc.Row([dbc.Col(dbc.Alert(f'Could not load {ALERTS_TABLE}: {table_error}',
                                color='danger') if table_error else None, width=12)]),
@@ -196,7 +212,8 @@ def toggle_new_record_modal(open_clicks, cancel_clicks, is_open):
 
 
 @dash_app.callback(
-    Output('store-alerts-table', 'rowData'),
+    Output('store-alerts-table', 'rowData', allow_duplicate=True),
+    Output('net-sales-scatter', 'figure', allow_duplicate=True),
     Output('new-record-modal', 'is_open', allow_duplicate=True),
     Output('modal-feedback', 'children'),
     Input('modal-insert-btn', 'n_clicks'),
@@ -210,18 +227,50 @@ def insert_new_record(_clicks, *field_values):
             continue  # fields left blank become NULL
         values[col] = raw.strip() if isinstance(raw, str) else raw
     if not values:
-        return no_update, no_update, 'Enter at least one value before inserting.'
+        return (no_update, no_update, no_update,
+                'Enter at least one value before inserting.')
     store_id = values.get('store_id')
     try:
         if store_id is not None and store_id_exists(store_id):
-            return (no_update, no_update,
+            return (no_update, no_update, no_update,
                     f'A record for store id {store_id} already exists. '
                     'Edit the existing row or use a different id.')
         insert_record(values)
         refreshed = read_table(ALERTS_TABLE)
     except Exception as exc:
-        return no_update, no_update, f'Insert failed: {exc}'
-    return refreshed.to_dict('records'), False, None
+        return no_update, no_update, no_update, f'Insert failed: {exc}'
+    return refreshed.to_dict('records'), build_sales_chart(refreshed), False, None
+
+
+@dash_app.callback(
+    Output('store-alerts-table', 'rowData', allow_duplicate=True),
+    Output('net-sales-scatter', 'figure', allow_duplicate=True),
+    Output('store-alerts-table', 'selectedRows'),
+    Output('table-feedback', 'children'),
+    Output('table-feedback', 'className'),
+    Input('delete-record-btn', 'n_clicks'),
+    State('store-alerts-table', 'selectedRows'),
+    prevent_initial_call=True)
+def delete_selected_rows(_clicks, selected_rows):
+    """Delete every row whose checkbox is selected, then refresh the table."""
+    if not selected_rows:
+        return (no_update, no_update, no_update,
+                'Select at least one row before deleting.', 'text-danger')
+    store_ids = [row.get('store_id') for row in selected_rows
+                 if row.get('store_id') is not None]
+    if not store_ids:
+        return (no_update, no_update, no_update,
+                'Selected rows have no store id; nothing was deleted.',
+                'text-danger')
+    try:
+        delete_records(store_ids)
+        refreshed = read_table(ALERTS_TABLE)
+    except Exception as exc:
+        return (no_update, no_update, no_update,
+                f'Delete failed: {exc}', 'text-danger')
+    return (refreshed.to_dict('records'), build_sales_chart(refreshed), [],
+            f'Deleted {len(store_ids)} record(s) successfully.',
+            'text-success')
 
 
 security.init_app(dash_app.server, extra_script_sources=dash_app.csp_hashes())
