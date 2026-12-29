@@ -146,7 +146,7 @@ new_record_modal = dbc.Modal([
 # Define the app layout
 dash_app.layout = dbc.Container([
     dbc.Row([dbc.Col(html.H1('Hello Souvik!!!'), width=12)]),
-    dbc.Row([dbc.Col(html.H3('Store Alerts (fresh_market_lab_int.legacy_store_ops.store_alerts)'),
+    dbc.Row([dbc.Col(html.H3('Store Sales App (fresh_market_lab_int.legacy_store_ops.store_alerts)'),
                      width=12)]),
     dbc.Row([dbc.Col(dbc.Button('Enter new record?', id='enter-new-record-btn',
                                 color='primary', className='mb-3'), width=12)]),
